@@ -1,0 +1,23 @@
+
+# Python environment
+.venv/
+venv/
+__pycache__/
+*.pyc
+
+# Database
+*.db
+*.sqlite
+*.sqlite3
+
+# Backup files
+app_backup.py
+*.bak
+
+# Secret files
+.env
+.env.*
+!.env.example
+
+# Editor files
+.vscode/

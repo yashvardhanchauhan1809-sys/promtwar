@@ -115,6 +115,32 @@ def init_db():
             ON complaints(created_at)
         """)
 
+        connection.execute("""
+            CREATE TABLE IF NOT EXISTS complaint_status_history (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                complaint_id TEXT NOT NULL,
+                status TEXT NOT NULL,
+                changed_at TEXT NOT NULL,
+                changed_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+                FOREIGN KEY (complaint_id) REFERENCES complaints(id)
+                    ON DELETE CASCADE
+            )
+        """)
+        connection.execute("""
+            CREATE INDEX IF NOT EXISTS idx_status_history_complaint
+            ON complaint_status_history(complaint_id, changed_at)
+        """)
+        connection.execute("""
+            INSERT INTO complaint_status_history
+                (complaint_id, status, changed_at, changed_by)
+            SELECT c.id, c.status, c.created_at, NULL
+            FROM complaints c
+            WHERE NOT EXISTS (
+                SELECT 1 FROM complaint_status_history h
+                WHERE h.complaint_id = c.id
+            )
+        """)
+
 
     # Securely create the initial officer account from deployment variables.
     officer_username = os.environ.get("OFFICER_USERNAME", "").strip().lower()
@@ -347,6 +373,11 @@ def create_complaint():
             created_at,
             session["user_id"]
         ))
+        connection.execute("""
+            INSERT INTO complaint_status_history
+                (complaint_id, status, changed_at, changed_by)
+            VALUES (?, ?, ?, ?)
+        """, (complaint_id, "Pending", created_at, session["user_id"]))
 
     return jsonify({
         "success": True,
@@ -406,6 +437,30 @@ def track_complaint(complaint_id):
 
 
 # ----------------------------------
+
+
+@app.route("/api/complaints/<complaint_id>/history", methods=["GET"])
+@login_required
+def complaint_status_history(complaint_id):
+    with get_db_connection() as connection:
+        owned = connection.execute(
+            "SELECT id FROM complaints WHERE id = ? AND user_id = ?",
+            (complaint_id, session["user_id"])
+        ).fetchone()
+        if owned is None:
+            return jsonify({"error": "Complaint not found in your account"}), 404
+
+        rows = connection.execute("""
+            SELECT h.status, h.changed_at, u.username AS changed_by
+            FROM complaint_status_history h
+            LEFT JOIN users u ON u.id = h.changed_by
+            WHERE h.complaint_id = ?
+            ORDER BY h.id ASC
+        """, (complaint_id,)).fetchall()
+
+    return jsonify({"success": True, "history": [dict(row) for row in rows]})
+
+
 # 12. GENERATIVE AI COMPLAINT ANALYSIS
 # ----------------------------------
 
@@ -603,15 +658,29 @@ def update_complaint_status(complaint_id):
     if status not in allowed:
         return jsonify({"error": "Invalid complaint status"}), 400
 
+    changed_at = datetime.now().astimezone().isoformat(timespec="seconds")
     with get_db_connection() as connection:
-        result = connection.execute(
-            "UPDATE complaints SET status = ? WHERE id = ?",
-            (status, complaint_id)
-        )
-        if result.rowcount == 0:
+        complaint = connection.execute(
+            "SELECT status FROM complaints WHERE id = ?", (complaint_id,)
+        ).fetchone()
+        if complaint is None:
             return jsonify({"error": "Complaint not found"}), 404
 
-    return jsonify({"success": True, "complaintID": complaint_id, "status": status})
+        if complaint["status"] != status:
+            connection.execute(
+                "UPDATE complaints SET status = ? WHERE id = ?",
+                (status, complaint_id)
+            )
+            connection.execute("""
+                INSERT INTO complaint_status_history
+                    (complaint_id, status, changed_at, changed_by)
+                VALUES (?, ?, ?, ?)
+            """, (complaint_id, status, changed_at, session["user_id"]))
+
+    return jsonify({
+        "success": True, "complaintID": complaint_id,
+        "status": status, "changed_at": changed_at
+    })
 
 
 # ----------------------------------

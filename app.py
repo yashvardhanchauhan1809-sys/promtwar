@@ -568,13 +568,16 @@ def health():
     })
 
 
+
 # ----------------------------------
 # 15. RUN APPLICATION
 # ----------------------------------
 
-if __name__ == "__main__":
+# Initialize database for local and production servers
+init_db()
 
-    init_db()
+
+if __name__ == "__main__":
 
     app.run(
         host="127.0.0.1",

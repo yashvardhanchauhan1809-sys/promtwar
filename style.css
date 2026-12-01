@@ -812,3 +812,34 @@ textarea:focus-visible {
 #aiResult p {
     margin: 7px 0;
 }
+
+
+/* OFFICER DASHBOARD */
+#officerPanel {
+    margin: 24px 0;
+    padding: 24px;
+    background: #ffffff;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    box-shadow: var(--shadow);
+}
+#officerPanel h2 { color: var(--navy); margin-bottom: 8px; }
+#officerPanel button {
+    padding: 11px 16px;
+    margin: 10px 6px 10px 0;
+    border: 0;
+    border-radius: 7px;
+    background: var(--teal);
+    color: white;
+    cursor: pointer;
+}
+.officer-complaint-card {
+    margin-top: 14px;
+    padding: 16px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    overflow-wrap: anywhere;
+}
+.officer-complaint-card h3 { color: var(--navy); }
+.officer-complaint-card p { white-space: pre-line; margin: 10px 0; }
+.officer-complaint-card select { max-width: 220px; }

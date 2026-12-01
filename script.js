@@ -80,6 +80,97 @@ if (authMessage) {
     authSection.appendChild(accountPanel);
 }
 
+
+// OFFICER DASHBOARD
+const officerPanel = document.createElement("section");
+officerPanel.id = "officerPanel";
+officerPanel.hidden = true;
+officerPanel.innerHTML = `
+    <h2>Officer Dashboard</h2>
+    <p>Review citizen complaints and update their status.</p>
+    <button type="button" id="refreshOfficerComplaints">Refresh Complaints</button>
+    <div id="officerComplaintList" aria-live="polite"></div>
+`;
+accountPanel.insertAdjacentElement("afterend", officerPanel);
+
+const officerList = document.getElementById("officerComplaintList");
+const refreshOfficerButton = document.getElementById("refreshOfficerComplaints");
+
+async function loadOfficerComplaints() {
+    officerList.textContent = "Loading complaints...";
+    try {
+        const data = await apiRequest("/api/officer/complaints");
+        officerList.replaceChildren();
+
+        if (!data.complaints.length) {
+            officerList.textContent = "No complaints have been submitted yet.";
+            return;
+        }
+
+        data.complaints.forEach(item => {
+            const card = document.createElement("article");
+            card.className = "officer-complaint-card";
+
+            const heading = document.createElement("h3");
+            heading.textContent = item.id + " — " + item.category;
+
+            const details = document.createElement("p");
+            details.textContent =
+                "Location: " + item.location +
+                "\\nCitizen: " + (item.username || "Account unavailable") +
+                "\\nDescription: " + item.description +
+                "\\nSubmitted: " + item.created_at +
+                "\\nCurrent status: " + item.status;
+
+            const select = document.createElement("select");
+            select.setAttribute("aria-label", "New status for " + item.id);
+
+            ["Pending", "In Progress", "Resolved", "Rejected"].forEach(status => {
+                const option = document.createElement("option");
+                option.value = status;
+                option.textContent = status;
+                option.selected = status === item.status;
+                select.appendChild(option);
+            });
+
+            const update = document.createElement("button");
+            update.type = "button";
+            update.textContent = "Update Status";
+            update.addEventListener("click", async () => {
+                update.disabled = true;
+                try {
+                    await apiRequest(
+                        "/api/officer/complaints/" + encodeURIComponent(item.id) + "/status",
+                        {
+                            method: "PATCH",
+                            headers: {"Content-Type": "application/json"},
+                            body: JSON.stringify({status: select.value})
+                        }
+                    );
+                    details.textContent =
+                        "Location: " + item.location +
+                        "\\nCitizen: " + (item.username || "Account unavailable") +
+                        "\\nDescription: " + item.description +
+                        "\\nSubmitted: " + item.created_at +
+                        "\\nCurrent status: " + select.value;
+                    update.textContent = "Updated";
+                } catch (error) {
+                    alert(error.message);
+                } finally {
+                    update.disabled = false;
+                }
+            });
+
+            card.append(heading, details, select, update);
+            officerList.appendChild(card);
+        });
+    } catch (error) {
+        officerList.textContent = error.message;
+    }
+}
+
+refreshOfficerButton.addEventListener("click", loadOfficerComplaints);
+
 const welcomeMessage = document.getElementById("welcomeMessage");
 const historyButton = document.getElementById("historyButton");
 const logoutButton = document.getElementById("logoutButton");
@@ -97,7 +188,7 @@ async function checkSession() {
         const result = await apiRequest("/api/me");
 
         if (result.logged_in) {
-            showAccount(result.username);
+            showAccount(result.username, result.role);
         } else {
             hideAccount();
         }
@@ -115,12 +206,17 @@ async function checkSession() {
 // 5. SHOW CITIZEN ACCOUNT
 // ======================================
 
-function showAccount(username) {
+function showAccount(username, role = "citizen") {
 
     accountPanel.hidden = false;
+    officerPanel.hidden = role !== "officer";
 
     welcomeMessage.textContent =
-        "Welcome, " + username + "! You are logged in.";
+        "Welcome, " + username + "! You are logged in as " + role + ".";
+
+    if (role === "officer") {
+        loadOfficerComplaints();
+    }
 
     if (authMessage) {
         authMessage.textContent = "Login successful!";
@@ -135,6 +231,7 @@ function showAccount(username) {
 function hideAccount() {
 
     accountPanel.hidden = true;
+    officerPanel.hidden = true;
 
     if (historyResult) {
         historyResult.textContent = "";
@@ -233,7 +330,7 @@ if (loginForm) {
 
             loginForm.reset();
 
-            showAccount(result.username);
+            showAccount(result.username, result.role);
 
         } catch (error) {
 

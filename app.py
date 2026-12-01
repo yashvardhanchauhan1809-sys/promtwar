@@ -115,6 +115,26 @@ def init_db():
             ON complaints(created_at)
         """)
 
+
+    # Securely create the initial officer account from deployment variables.
+    officer_username = os.environ.get("OFFICER_USERNAME", "").strip().lower()
+    officer_password = os.environ.get("OFFICER_PASSWORD", "")
+
+    if officer_username and officer_password:
+        if len(officer_username) >= 3 and len(officer_username) <= 40 and len(officer_password) >= 12:
+            with get_db_connection() as connection:
+                existing = connection.execute(
+                    "SELECT id FROM users WHERE username = ?",
+                    (officer_username,)
+                ).fetchone()
+                if existing is None:
+                    connection.execute(
+                        "INSERT INTO users (username, password_hash, role) VALUES (?, ?, ?)",
+                        (officer_username, generate_password_hash(officer_password), "officer")
+                    )
+        else:
+            print("Officer account not created: username/password does not meet requirements.")
+
     print("Database initialized successfully!")
 
 
@@ -539,6 +559,60 @@ def analyze_complaint_with_ai():
         return jsonify({
             "error": "AI returned an invalid response. Please try again."
         }), 502
+
+
+
+# ----------------------------------
+# OFFICER DASHBOARD AND MANAGEMENT
+# ----------------------------------
+
+def officer_required(view_function):
+    @wraps(view_function)
+    def wrapper(*args, **kwargs):
+        if "user_id" not in session:
+            return jsonify({"success": False, "error": "Please login first"}), 401
+        if session.get("role") != "officer":
+            return jsonify({"success": False, "error": "Officer access required"}), 403
+        return view_function(*args, **kwargs)
+    return wrapper
+
+
+@app.route("/api/officer/complaints", methods=["GET"])
+@officer_required
+def officer_complaints():
+    with get_db_connection() as connection:
+        rows = connection.execute("""
+            SELECT c.id, c.category, c.location, c.description,
+                   c.status, c.created_at, u.username
+            FROM complaints c
+            LEFT JOIN users u ON c.user_id = u.id
+            ORDER BY c.created_at DESC
+        """).fetchall()
+    return jsonify({"success": True, "complaints": [dict(row) for row in rows]})
+
+
+@app.route("/api/officer/complaints/<complaint_id>/status", methods=["PATCH"])
+@officer_required
+def update_complaint_status(complaint_id):
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({"error": "Invalid request data"}), 400
+
+    status = str(data.get("status", "")).strip()
+    allowed = {"Pending", "In Progress", "Resolved", "Rejected"}
+    if status not in allowed:
+        return jsonify({"error": "Invalid complaint status"}), 400
+
+    with get_db_connection() as connection:
+        result = connection.execute(
+            "UPDATE complaints SET status = ? WHERE id = ?",
+            (status, complaint_id)
+        )
+        if result.rowcount == 0:
+            return jsonify({"error": "Complaint not found"}), 404
+
+    return jsonify({"success": True, "complaintID": complaint_id, "status": status})
+
 
 # ----------------------------------
 # 13. USER LOGOUT

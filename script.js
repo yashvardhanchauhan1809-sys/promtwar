@@ -154,6 +154,7 @@ async function loadOfficerComplaints() {
                         "\\nSubmitted: " + item.created_at +
                         "\\nCurrent status: " + select.value;
                     update.textContent = "Updated";
+                    await loadOfficerComplaints();
                 } catch (error) {
                     alert(error.message);
                 } finally {
@@ -480,6 +481,37 @@ if (historyButton) {
 
                 complaintCard.appendChild(details);
 
+                const timelineButton = document.createElement("button");
+                timelineButton.type = "button";
+                timelineButton.textContent = "View Status Timeline";
+                const timeline = document.createElement("div");
+                timeline.className = "complaint-timeline";
+                timeline.hidden = true;
+                timeline.setAttribute("aria-live", "polite");
+
+                timelineButton.addEventListener("click", async () => {
+                    timeline.hidden = false;
+                    timeline.textContent = "Loading status history...";
+                    try {
+                        const data = await apiRequest(
+                            "/api/complaints/" + encodeURIComponent(complaint.id) + "/history"
+                        );
+                        timeline.replaceChildren();
+                        if (!data.history.length) {
+                            timeline.textContent = "No status history available.";
+                        }
+                        data.history.forEach(entry => {
+                            const line = document.createElement("p");
+                            line.textContent = entry.status + " — " + entry.changed_at +
+                                (entry.changed_by ? " — Updated by " + entry.changed_by : " — Initial status");
+                            timeline.appendChild(line);
+                        });
+                    } catch (error) {
+                        timeline.textContent = error.message;
+                    }
+                });
+
+                complaintCard.append(timelineButton, timeline);
                 historyResult.appendChild(complaintCard);
 
             });
